@@ -125,11 +125,11 @@ The top-level object.
 
 ## Style defaults
 
-`styleDefaults` is one flat object of 53 optional keys, plus the nested `linkLook`: the look a newly created element inherits **on this board**. Every whole-element style edit writes them back, so they track the last style used. Absent means the factory value, and an absent object means all of them.
+`styleDefaults` is one flat object of 54 optional keys, plus the nested `linkLook`: the look a newly created element inherits **on this board**. Every whole-element style edit writes them back, so they track the last style used. Absent means the factory value, and an absent object means all of them.
 
 | Group | Keys |
 | --- | --- |
-| Shape | `shapeHasFill`, `shapeFill`, `shapeHasBorder`, `shapeStroke`, `shapeStrokeWidth`, `shapeRandomStyle` |
+| Shape | `shapeHasFill`, `shapeFill`, `shapeHasBorder`, `shapeStroke`, `shapeStrokeWidth`, `shapeFinish`, `shapeRandomStyle` |
 | Shape label | `shapeLabelColor`, `shapeLabelFont`, `shapeLabelFace`, `shapeLabelOutlineEnabled`, `shapeLabelOutlineColor`, `shapeLabelOutlineWidth` |
 | Note | `noteColor`, `noteTextColor`, `noteFont`, `noteFace`, `noteSize` |
 | Text | `textFont`, `textFace`, `textSize`, `textColor`, `textOutlineEnabled`, `textOutlineColor`, `textOutlineWidth` |
@@ -140,7 +140,7 @@ The top-level object.
 | Table header & banding | `tableHeaderEnabled`, `tableHeaderHasFill`, `tableHeaderFill`, `tableHeaderTextColor`, `tableHeaderBold`, `tableHeaderSizeScale`, `tableBandEnabled`, `tableBandFill` |
 | Link card | `linkLook` — one nested object with the look keys of [`link`](#link-linkcontent) (`showsImage` … `transparentBackground`), each optional with the same defaults |
 
-The names say the types: anything ending `Color`, `Fill`, `Stroke` or `Background` is an `RGBAColor`; `Font` and `Face` are strings; `Width`, `Size`, `Scale` and `Opacity` are numbers; the rest are bools. The three exceptions are `connectorRouting`, `connectorDash` and `slideAspect`, which take the same values as the element fields of those names.
+The names say the types: anything ending `Color`, `Fill`, `Stroke` or `Background` is an `RGBAColor`; `Font` and `Face` are strings; `Width`, `Size`, `Scale` and `Opacity` are numbers; the rest are bools. The four exceptions are `connectorRouting`, `connectorDash`, `slideAspect` and `shapeFinish`, which take the same values as the element fields of those names.
 
 Four things to know before writing them:
 
@@ -217,6 +217,9 @@ A `TextColorSpan` is `{ "start": int, "length": int, "color": RGBAColor }`, with
 | `label` | `TextContent`? | absent = no label |
 | `labelVerticalAlignment` | `"top"` \| `"center"` \| `"bottom"` | `"center"` |
 | `flipH`, `flipV` | bool | `false` |
+| `finish` | `"flat"` \| `"soft"` \| `"glass"` \| `"gloss"` \| `"brushed"` | `"flat"` |
+
+`finish` is how the fill is painted: plain, or as one top-to-bottom gradient derived from `fillColor` (a soft paper lift, tinted glass, a glossy highlight, or brushed metal with its grain). It is a treatment of the fill, so it means nothing while `hasFill` is false and is retained then. It is the one enum in this format that decodes **leniently**: a value a reader doesn't know is treated as `"flat"`, so a board saved with a finish added later still opens, its shapes plain.
 
 `hasFill`, `hasBorder` and `showsLabel` are switches. The color, width and label text are retained while they are off, so turning one back on restores what was there.
 

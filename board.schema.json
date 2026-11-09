@@ -213,7 +213,12 @@
         "label": { "$ref": "#/$defs/TextContent" },
         "labelVerticalAlignment": { "enum": ["top", "center", "bottom"], "default": "center" },
         "flipH": { "type": "boolean", "default": false },
-        "flipV": { "type": "boolean", "default": false }
+        "flipV": { "type": "boolean", "default": false },
+        "finish": {
+          "type": "string",
+          "default": "flat",
+          "description": "How the fill is painted: flat, soft, glass, gloss or brushed. Readers treat a value they don't know as flat, so this is a string rather than a closed enum."
+        }
       },
       "if": { "properties": { "kind": { "const": "vector" } }, "required": ["kind"] },
       "then": {
@@ -490,6 +495,7 @@
         "shapeHasBorder": { "type": "boolean", "default": true },
         "shapeStroke": { "$ref": "#/$defs/RGBAColor" },
         "shapeStrokeWidth": { "type": "number", "default": 2 },
+        "shapeFinish": { "type": "string", "default": "flat", "description": "The fill finish a new shape is born with; same values as a shape's finish." },
         "shapeRandomStyle": { "type": "boolean", "default": false, "description": "Each new shape is born with a fresh random fill/border/width." },
         "shapeLabelColor": { "$ref": "#/$defs/RGBAColor" },
         "shapeLabelFont": { "type": "string", "default": "", "description": "Empty = system font." },
