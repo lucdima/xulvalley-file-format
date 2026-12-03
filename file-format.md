@@ -14,7 +14,7 @@ A document is a file package, a directory macOS presents as a single file, with 
 
 ```
 Board.xulvalley/
-  board.json              the model, everything in this document
+  board.json              the model, everything in this document — every board of it
   media/<sha256>.<ext>    binary files, named by content hash
   collab/<replica>.json   per-field merge state (optional)
   quicklook/thumbnail.png a picture of the board (optional)
@@ -32,9 +32,9 @@ Four things a tool outside the app should know:
 
 ## Format version
 
-`board.json` carries a top-level `"version"` integer. The current format is **2**.
+`board.json` carries a top-level `"version"` integer. The current format is **3**.
 
-- The key is stamped by the writer at save time, so it always names the build that actually wrote the file. The build that first created the board leaves no trace.
+- The key is stamped by the writer at save time and means **the oldest format that can read this file**. Since version 3 that is decided by the file's *contents*, not by the build that wrote it: a document that uses nothing newer than version 2 understands is stamped 2, however new the app that saved it. (Up to version 2 the two coincided, since every new build wrote every file at its own version.) The build that first created the board leaves no trace.
 - **Absent means 1**: files written before the stamp existed, and models that are not saved documents at all (the bundled templates leave the key out entirely).
 - A build that meets a file whose `version` is **higher than its own refuses to open it**, and says the board was created with a newer version. The alternative would be opening it and dropping whole elements it has no way to draw.
 
@@ -44,15 +44,19 @@ When the number moves:
 | --- | --- | --- |
 | A new **key** on an existing object | No | An older build ignores it and opens the board. |
 | A new **value** in a string-backed enum (an item kind, a connector dash, a background pattern) | **Yes** | An older build cannot decode it, and the whole file fails to open. |
+| A new value in one of the **lenient** enums (`transition`, `transitionSpeed`, `hudPosition`, a shape's `finish`) | No | An older build falls back to the default for that one field and opens the board. |
 
-The version has moved once:
+The version has moved twice:
 
 | Version | Since | What needs it |
 | --- | --- | --- |
 | 1 | the first stamp | — |
 | 2 | 2026-10-18 | the `"fade"` and `"crossfade"` values of `transition` |
+| 3 | 2026-11-10 | the `board` item kind and the `boards` object — [boards inside boards](#boards) |
 
 A version-1 build meets `"transition": "crossfade"`, cannot decode it, and refuses the file — which is the second row of the table above happening for real. Every other key added since the stamp was a new key, so the files kept opening everywhere.
+
+Version 3 is the first stamped by content: a board with no board card is written as version 2 and opens in a 1.0.x build; the moment it holds one it is written as 3, and that build refuses it with the "newer version" message rather than decode an item kind it has never heard of. Delete the last card and the next save goes back to 2. The stamp describes the file, not its history.
 
 **A new key.** `locked` and `z` were both added to `BoardItem` after boards had already been saved without them. An item written today looks like this:
 
@@ -105,15 +109,18 @@ The top-level object.
 | `pattern` | `"none"` \| `"dots"` \| `"grid"` \| `"lines"` | no | `"dots"` |
 | `patternColor` | `RGBAColor` | no | pattern gray |
 | `viewport` | `{ "center": CGPoint, "scale": number }` | no | absent. Both keys required when present. |
-| `transition` | `"ease"` \| `"fly"` \| `"crossfade"` \| `"fade"` \| `"direct"` | no | absent = `"ease"`. `"crossfade"` and `"fade"` need format 2. |
+| `transition` | `"ease"` \| `"fly"` \| `"cube"` \| `"crossfade"` \| `"fade"` \| `"direct"` | no | absent = `"ease"`. `"crossfade"` and `"fade"` need format 2; `"cube"` (2026-11-10) needs nothing, see below. |
 | `transitionSpeed` | `"slow"` \| `"normal"` \| `"fast"` | no | absent = `"normal"` |
 | `slidePause` | int (seconds) | no | absent = 3, clamped to a 1-second minimum |
 | `autoplayLoop` | bool | no | absent |
 | `hudPosition` | `"topLeading"` \| `"top"` \| `"topTrailing"` \| `"leading"` \| `"center"` \| `"trailing"` \| `"bottomLeading"` \| `"bottom"` \| `"bottomTrailing"` | no | absent = `"bottomTrailing"` |
 | `styleDefaults` | `BoardStyleDefaults` | no | absent |
 | `groups` | `[BoardGroup]` | no | omitted when empty |
+| `boards` | `{ "<uuid>": Board }` | no | omitted when empty. The child boards, see [Boards](#boards). Only on the top-level board; a child never has one. |
 
 `transitionSpeed` scales the transition's duration (`slow` ×1.6, `fast` ×0.65) and means nothing when `transition` is `"direct"`. Like `hudPosition` below it is decoded through its raw value, so a speed this build has no case for falls back to `"normal"` rather than failing the open.
+
+`transition` joined that rule on 2026-11-10: a value a reader doesn't know is treated as `"ease"`. It used to decode strictly, which is why `"crossfade"` and `"fade"` moved the format to 2 — before release, refusing a file was the safer failure. With builds in people's hands, a presentation that eases instead of turning is the better one, so `"cube"` needed no bump and neither will the next transition. A build that is itself version 2 still refuses a file stamped 3 or higher; that rule is unchanged.
 
 `hudPosition` is where the presenter HUD sits while presenting — per-document, because the corner that stays out of the way depends on where the board puts its content. It is the one key here decoded through its **raw value** rather than as its enum: a position string this build has no case for falls back to the default instead of failing the open, since a newer build's chrome choice is no reason to refuse a file. New boards are seeded from an app preference; every board after that answers for itself.
 
@@ -170,13 +177,13 @@ Assigning `z` by hand is allowed: any base-62 string sorts by the obvious lexico
 
 ## Item content
 
-`content` is a single-key object naming one of ten kinds, whose payload sits under `_0`:
+`content` is a single-key object naming one of eleven kinds, whose payload sits under `_0`:
 
 ```json
 "content": { "note": { "_0": { "string": "…", "noteColor": "#FFE28AFF" } } }
 ```
 
-The kinds are `text`, `shape`, `note`, `image`, `video`, `audio`, `pdf`, `slide`, `link` and `table`. **Adding a kind bumps the format version** (see above).
+The kinds are `text`, `shape`, `note`, `image`, `video`, `audio`, `pdf`, `slide`, `link`, `table` and `board`. **Adding a kind bumps the format version** (see above).
 
 ### `text` (`TextContent`)
 
@@ -320,6 +327,44 @@ The table is the one kind whose **item `frame` is derived**: it is recomputed fr
 
 Rows and columns have **no identity** (they are bare number arrays), which is why concurrent row inserts cannot merge.
 
+### `board` (`BoardRefContent`)
+
+A **board card**: an item that stands for a whole child board. Needs format 3.
+
+| Key | Type | Notes |
+| --- | --- | --- |
+| `board` | UUID | **Required.** The child board this card opens: a key of the top-level `boards` object. Never the top-level board itself. |
+| `name` | string | The card's title. Omitted when empty. |
+
+The card carries only the reference and a name. The board it opens — its items, look, camera and slides — is a complete `Board` object under `boards`, see [Boards](#boards). The card's picture is drawn from that board, never stored.
+
+## Boards
+
+A document is a **tree of boards**: the top-level object of `board.json` is the root, and every other board sits in the root's `boards` object, keyed by its id, as a complete `Board` of its own (the same keys as the root, minus `version` and `boards`). The tree is implied by the cards: a board's children are the `board` items on it, its parent is the board whose card names it, and the root is the one board no card names.
+
+```json
+{
+  "version": 3,
+  "items": [
+    { "id": "…", "frame": [[0, 0], [240, 160]], "rotation": 0,
+      "content": { "board": { "_0": { "board": "4D2A…", "name": "Chapter 2" } } } }
+  ],
+  "boards": {
+    "4D2A…": { "items": [ … ], "background": "#1C1C1EFF", "viewport": { … } }
+  }
+}
+```
+
+Rules a tool should keep, and what the app does when a file breaks them:
+
+- **Every child board is named by exactly one card, and every card names a board that exists.** The app repairs the file on open and after every edit: a card whose board is missing gets an empty board at that id; a second card for the same board, or a card for the root or for an ancestor (a cycle), is pointed at a new empty board of its own; a board no card reaches from the root is dropped, with everything below it. So deleting a card is deleting its subtree.
+- **Boards are flat, never nested in the file.** A child's `boards` key is ignored. Depth comes from the cards, not from indentation.
+- **Ids under `boards` are UUIDs.** The root has no id in the file; `00000000-0000-0000-0000-000000000000` is reserved for it and may not appear as a key.
+- **Media is shared.** `media/` holds one file per content hash for the whole document; a picture copied into three boards is one file, referenced by name from each.
+- **A document with no children has no `boards` key**, and is byte-for-byte the file it was before nesting existed.
+
+The `quicklook/thumbnail.png` picture is of the root board. Child boards have no picture of their own in the package.
+
 ## Caption
 
 An item's optional `caption` is a label drawn **inside** the frame, over one end of a media item, on a translucent scrim. Drawing inside keeps the frame meaning exactly the item: nothing outside it moves, and connectors, borders and export bounds stay untouched.
@@ -374,7 +419,7 @@ These are the properties a script, a diffing tool or a model can rely on.
 - **Edits diff locally.** Nudging a sticky note is a two-line diff, the x and y under that item's `frame`. Reordering renumbers only the items that actually moved, never every index in between, because depth is a fractional key. Restyling one item touches one object.
 - **Defaults are omitted, so a reverted edit is byte-identical.** Most content types write only what differs from the default. Cropping an image and then un-cropping it leaves the JSON exactly as if the crop had never happened, with no `"crop"` left behind at its identity value. Round-trips don't accumulate noise.
 - **Values a build can't understand are refused.** A key an older build doesn't know is ignored on read and gone after its next save, so a round-trip through an older build can lose newly added fields. See [Format version](#format-version).
-- **The readable file is the whole document.** No part of a board lives only in `collab/`.
+- **The readable file is the whole document.** No part of a board lives only in `collab/`. That includes every child board: `boards` in `board.json` is the complete set.
 
 What is *not* guaranteed: that the schema stays as it is. A new key can appear in any release, and a change an older build can't read moves `version`, which is what makes changing it safe.
 

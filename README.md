@@ -6,7 +6,7 @@ This repository documents that format, so that "your boards are yours" is someth
 
 ```
 Board.xulvalley/
-  board.json              the board itself
+  board.json              the board itself, and every board inside it
   media/<sha256>.<ext>    binary files, named by content hash
   collab/<replica>.json   per-writer merge state (optional, machine-only)
   quicklook/thumbnail.png a picture of the board (optional)
@@ -19,8 +19,8 @@ Board.xulvalley/
 | | |
 | --- | --- |
 | [`file-format.md`](file-format.md) | The spec. Every key, its type, its default, and the sharp edges. |
-| [`board.schema.json`](board.schema.json) | JSON Schema (draft 2020-12) for `board.json`, format version 2. |
-| [`samples/`](samples) | Three real documents, from the smallest board that opens to one using every element kind. |
+| [`board.schema.json`](board.schema.json) | JSON Schema (draft 2020-12) for `board.json`, format version 3. |
+| [`samples/`](samples) | Four documents, from the smallest board that opens to one using every element kind, and one with boards inside boards. |
 | [`tools/validate.py`](tools/validate.py) | Checks a document against the schema, and against what a schema cannot say. |
 
 ## Try it
@@ -34,11 +34,12 @@ pip install jsonschema
 python3 tools/validate.py --strict samples/*.xulvalley
 ```
 
-Past the schema, the validator checks four things a schema has no way to express:
+Past the schema, the validator checks five things a schema has no way to express, on the top-level board and on every board inside it:
 
 - every media reference resolves to a file whose bytes hash to its own name
 - every connector and group points at an item that exists
 - the items array is sorted by its order keys
+- the boards form a proper tree: every board card opens a board that exists, every board inside is opened by exactly one card, and none is out of reach of the top-level board
 - a `quicklook/thumbnail.png`, if there is one, is a real PNG (a size or shape the app wouldn't write only gets a note)
 
 Without `jsonschema` installed it still checks those, and every key the app cannot open a document without; it just doesn't check value types.
@@ -49,9 +50,11 @@ Without `jsonschema` installed it still checks those, and every key the app cann
 
 **`diagram.xulvalley`** has five elements and four connectors. One connector carries a label. One has an end that floats free in space.
 
-**`kitchen-sink.xulvalley`** uses all ten element kinds. Its `media/` folder holds real bytes, so the board opens with nothing missing. It also carries the parts that are easy to get wrong by hand: captions, a group, a locked item, per-character color and emphasis spans, a saved camera position, and the full set of per-document style defaults.
+**`kitchen-sink.xulvalley`** uses all ten element kinds of format 1. Its `media/` folder holds real bytes, so the board opens with nothing missing. It also carries the parts that are easy to get wrong by hand: captions, a group, a locked item, per-character color and emphasis spans, a saved camera position, and the full set of per-document style defaults.
 
-`diagram` and `kitchen-sink` are real app output, so they show the shape of a saved file, down to the keys sitting at their default. They stay at format 1 on purpose, so a newer build may write optional keys they don't have. `minimal` is hand-written, to show how little a board needs.
+**`nested.xulvalley`** has boards inside boards, the eleventh element kind. The top-level board holds two chapter cards joined by a connector, and one chapter holds a board of scenes, so the tree is two levels deep. It is stamped format 3, the oldest that can read it.
+
+`diagram` and `kitchen-sink` are real app output, so they show the shape of a saved file, down to the keys sitting at their default. They stay at format 1 on purpose, so a newer build may write optional keys they don't have. `minimal` and `nested` are hand-written, to show how little a board needs.
 
 ## What tools can rely on
 
@@ -63,9 +66,9 @@ Without `jsonschema` installed it still checks those, and every key the app cann
 
 ## Format version
 
-`board.json` carries a top-level `"version"` integer. **The current format is 2**, and an absent key means 1. The one move so far: version 2 (2026-10-18) added the `"crossfade"` and `"fade"` values of `transition`; everything else added since the stamp was a new key, so files kept opening everywhere. The samples here are stamped 1 and use none of the version-2 values, so every build opens them.
+`board.json` carries a top-level `"version"` integer: the oldest format that can read the file. **The current format is 3**, and an absent key means 1. It has moved twice: version 2 (2026-10-18) added the `"crossfade"` and `"fade"` values of `transition`, and version 3 (Xul Valley 1.1, 2026-11-10) added boards inside boards. Since version 3 the stamp follows the contents: a board with no board card is still written as 2 and opens in Xul Valley 1.0.x, and only a board that holds one is written as 3. `diagram`, `kitchen-sink` and `minimal` are stamped 1, so every build opens them.
 
-A new key does not bump it. Decoding is tolerant across most of the model, so an older build ignores a key it has no slot for and the board opens. A new value in a string-backed enum does bump it, because an unknown string is a decode error that takes the whole file down with it. A build that meets a file stamped higher than its own refuses to open it and says why.
+A new key does not bump it. Decoding is tolerant across most of the model, so an older build ignores a key it has no slot for and the board opens. A new value in a string-backed enum does bump it, because an unknown string is a decode error that takes the whole file down with it. The exceptions are the lenient enums (`transition`, `transitionSpeed`, `hudPosition` and a shape's `finish`), where an unknown value falls back to the default: the Cube transition and the shape finishes arrived in 1.1 without a bump. A build that meets a file stamped higher than its own refuses to open it and says why.
 
 One consequence worth knowing before you write a tool: a key an older build doesn't know is ignored on read, and gone after its next save. A round-trip through an older build can lose a newly added field.
 
