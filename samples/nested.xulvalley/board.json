@@ -1,0 +1,253 @@
+{
+  "boards" : {
+    "4D2A7C1E-3B5F-4E8A-9C21-6F0D8B3A5E17" : {
+      "items" : [
+        {
+          "content" : {
+            "text" : {
+              "_0" : {
+                "fontSize" : 28,
+                "string" : "Chapter 1"
+              }
+            }
+          },
+          "frame" : [
+            [
+              -200,
+              -200
+            ],
+            [
+              400,
+              40
+            ]
+          ],
+          "id" : "2B9E4F1A-6C3D-4A7B-9E52-8F1C0D3B6A27",
+          "rotation" : 0
+        },
+        {
+          "content" : {
+            "note" : {
+              "_0" : {
+                "string" : "Mara finds the letter."
+              }
+            }
+          },
+          "frame" : [
+            [
+              -240,
+              -120
+            ],
+            [
+              200,
+              200
+            ]
+          ],
+          "id" : "8D4A2F6C-0E1B-4C9D-A3F7-5B2E8C1A0D94",
+          "rotation" : 0
+        },
+        {
+          "content" : {
+            "board" : {
+              "_0" : {
+                "board" : "E3F86A21-5C9D-4B7E-A1F4-8D2B6C0E9A35",
+                "name" : "Scenes"
+              }
+            }
+          },
+          "frame" : [
+            [
+              20,
+              -100
+            ],
+            [
+              240,
+              160
+            ]
+          ],
+          "id" : "6E1C8B3F-4A2D-4F7E-9B05-1D3A6C8E2F70",
+          "rotation" : 0
+        }
+      ]
+    },
+    "9B1E5D3C-7A24-4F6B-8E93-2C5A1F7D0B48" : {
+      "items" : [
+        {
+          "content" : {
+            "text" : {
+              "_0" : {
+                "fontSize" : 28,
+                "string" : "Chapter 2"
+              }
+            }
+          },
+          "frame" : [
+            [
+              -200,
+              -200
+            ],
+            [
+              400,
+              40
+            ]
+          ],
+          "id" : "0C5F9A2E-7B4D-4E1A-8C63-3A9F2D5B7E08",
+          "rotation" : 0
+        },
+        {
+          "content" : {
+            "note" : {
+              "_0" : {
+                "string" : "The storm."
+              }
+            }
+          },
+          "frame" : [
+            [
+              -100,
+              -120
+            ],
+            [
+              200,
+              200
+            ]
+          ],
+          "id" : "A7D3B0E9-2F6C-4B8A-9D14-6E1F3A8C5B02",
+          "rotation" : 0
+        }
+      ]
+    },
+    "E3F86A21-5C9D-4B7E-A1F4-8D2B6C0E9A35" : {
+      "items" : [
+        {
+          "content" : {
+            "note" : {
+              "_0" : {
+                "string" : "Kitchen, morning"
+              }
+            }
+          },
+          "frame" : [
+            [
+              -220,
+              -100
+            ],
+            [
+              200,
+              200
+            ]
+          ],
+          "id" : "C4B8E1F5-3A7D-4C2E-B9A6-0F5D8E2C1A43",
+          "rotation" : 0
+        },
+        {
+          "content" : {
+            "note" : {
+              "_0" : {
+                "string" : "The post office"
+              }
+            }
+          },
+          "frame" : [
+            [
+              20,
+              -100
+            ],
+            [
+              200,
+              200
+            ]
+          ],
+          "id" : "F2A6D9C3-8E1B-4D5F-A0C7-4B9E3F6A2D18",
+          "rotation" : 0
+        }
+      ]
+    }
+  },
+  "connectors" : [
+    {
+      "endArrow" : true,
+      "from" : {
+        "attached" : {
+          "item" : "1A6F3E2D-8B4C-4D59-A7E1-3C9F0B2D6E84",
+          "side" : "right"
+        }
+      },
+      "id" : "3F7A1C9E-2B5D-4E8F-A6C3-9D0B7E2A4F61",
+      "to" : {
+        "attached" : {
+          "item" : "7C2E9A4F-1D3B-4E6A-B8F5-0A9D2C7E4B13",
+          "side" : "left"
+        }
+      }
+    }
+  ],
+  "items" : [
+    {
+      "content" : {
+        "text" : {
+          "_0" : {
+            "fontSize" : 36,
+            "string" : "My novel"
+          }
+        }
+      },
+      "frame" : [
+        [
+          -260,
+          -220
+        ],
+        [
+          520,
+          48
+        ]
+      ],
+      "id" : "5E8B2C7A-9F1D-4A3E-B6C4-2D7F0E9A1B56",
+      "rotation" : 0
+    },
+    {
+      "content" : {
+        "board" : {
+          "_0" : {
+            "board" : "4D2A7C1E-3B5F-4E8A-9C21-6F0D8B3A5E17",
+            "name" : "Chapter 1"
+          }
+        }
+      },
+      "frame" : [
+        [
+          -300,
+          -100
+        ],
+        [
+          240,
+          160
+        ]
+      ],
+      "id" : "1A6F3E2D-8B4C-4D59-A7E1-3C9F0B2D6E84",
+      "rotation" : 0
+    },
+    {
+      "content" : {
+        "board" : {
+          "_0" : {
+            "board" : "9B1E5D3C-7A24-4F6B-8E93-2C5A1F7D0B48",
+            "name" : "Chapter 2"
+          }
+        }
+      },
+      "frame" : [
+        [
+          60,
+          -100
+        ],
+        [
+          240,
+          160
+        ]
+      ],
+      "id" : "7C2E9A4F-1D3B-4E6A-B8F5-0A9D2C7E4B13",
+      "rotation" : 0
+    }
+  ],
+  "version" : 3
+}

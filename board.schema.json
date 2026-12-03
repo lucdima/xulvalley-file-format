@@ -2,14 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/lucdima/xulvalley-file-format/main/board.schema.json",
   "title": "Xul Valley board.json",
-  "description": "The model file inside a .xulvalley document package. Format version 2. Prose reference: file-format.md",
+  "description": "The model file inside a .xulvalley document package. Format version 3. Prose reference: file-format.md. The top-level object is the root board; every child board under boards has the same shape.",
   "type": "object",
   "required": ["items"],
   "properties": {
     "version": {
       "type": "integer",
       "minimum": 1,
-      "description": "Format version, stamped by the writer at save time. Absent means 1. A build refuses to open a file whose version is higher than its own."
+      "description": "Format version: the oldest format that can read this file. Since version 3 it is stamped by content: a file with no board card is written as 2, one with a card as 3. Absent means 1. A build refuses to open a file whose version is higher than its own. Only the root carries it."
     },
     "items": { "type": "array", "items": { "$ref": "#/$defs/BoardItem" } },
     "connectors": { "type": "array", "items": { "$ref": "#/$defs/Connector" } },
@@ -18,9 +18,9 @@
     "patternColor": { "$ref": "#/$defs/RGBAColor" },
     "viewport": { "$ref": "#/$defs/Viewport" },
     "transition": {
-      "enum": ["ease", "fly", "crossfade", "fade", "direct"],
+      "enum": ["ease", "fly", "cube", "crossfade", "fade", "direct"],
       "default": "ease",
-      "description": "The presentation-wide slide transition. crossfade and fade need format version 2 (2026-10-18); a version-1 build refuses a file that uses them."
+      "description": "The presentation-wide slide transition. crossfade and fade need format version 2 (2026-10-18); a version-1 build refuses a file that uses them. Since 2026-11-10 the app decodes this leniently — a value it does not know plays as ease — so cube needed no version bump; this enum lists the values the current app writes."
     },
     "transitionSpeed": {
       "enum": ["slow", "normal", "fast"],
@@ -37,7 +37,13 @@
       "description": "Where the presenter HUD sits while presenting. Absent means bottomTrailing; an unknown value also falls back to it instead of failing the open."
     },
     "styleDefaults": { "$ref": "#/$defs/BoardStyleDefaults" },
-    "groups": { "type": "array", "items": { "$ref": "#/$defs/BoardGroup" } }
+    "groups": { "type": "array", "items": { "$ref": "#/$defs/BoardGroup" } },
+    "boards": {
+      "type": "object",
+      "description": "The child boards, keyed by id; omitted when there are none. Needs format version 3. Only the root carries it: the map is flat, and depth comes from the board cards, so a child's own boards key (and version) is ignored. Every child is named by exactly one card, and every card names a child.",
+      "propertyNames": { "$ref": "#/$defs/UUID", "not": { "const": "00000000-0000-0000-0000-000000000000" } },
+      "additionalProperties": { "$ref": "#" }
+    }
   },
 
   "$defs": {
@@ -128,7 +134,8 @@
         "pdf":   { "$ref": "#/$defs/Payload", "properties": { "_0": { "$ref": "#/$defs/PDFContent" } } },
         "slide": { "$ref": "#/$defs/Payload", "properties": { "_0": { "$ref": "#/$defs/SlideContent" } } },
         "link":  { "$ref": "#/$defs/Payload", "properties": { "_0": { "$ref": "#/$defs/LinkContent" } } },
-        "table": { "$ref": "#/$defs/Payload", "properties": { "_0": { "$ref": "#/$defs/TableContent" } } }
+        "table": { "$ref": "#/$defs/Payload", "properties": { "_0": { "$ref": "#/$defs/TableContent" } } },
+        "board": { "$ref": "#/$defs/Payload", "properties": { "_0": { "$ref": "#/$defs/BoardRefContent" } } }
       },
       "additionalProperties": false
     },
@@ -213,7 +220,12 @@
         "label": { "$ref": "#/$defs/TextContent" },
         "labelVerticalAlignment": { "enum": ["top", "center", "bottom"], "default": "center" },
         "flipH": { "type": "boolean", "default": false },
-        "flipV": { "type": "boolean", "default": false }
+        "flipV": { "type": "boolean", "default": false },
+        "finish": {
+          "type": "string",
+          "default": "flat",
+          "description": "How the fill is painted: flat, soft, glass, gloss or brushed. Readers treat a value they don't know as flat, so this is a string rather than a closed enum."
+        }
       },
       "if": { "properties": { "kind": { "const": "vector" } }, "required": ["kind"] },
       "then": {
@@ -406,6 +418,16 @@
       }
     },
 
+    "BoardRefContent": {
+      "type": "object",
+      "description": "A board card: an item that stands for a whole child board. Needs format version 3. The card's picture is drawn from that board, never stored.",
+      "required": ["board"],
+      "properties": {
+        "board": { "$ref": "#/$defs/UUID", "description": "The child board this card opens: a key of the top-level boards object. Never the root." },
+        "name": { "type": "string", "description": "The card's title. Omitted when empty." }
+      }
+    },
+
     "ItemCaption": {
       "type": "object",
       "description": "A label drawn inside the frame over one end of a media item, on a translucent scrim.",
@@ -490,6 +512,7 @@
         "shapeHasBorder": { "type": "boolean", "default": true },
         "shapeStroke": { "$ref": "#/$defs/RGBAColor" },
         "shapeStrokeWidth": { "type": "number", "default": 2 },
+        "shapeFinish": { "type": "string", "default": "flat", "description": "The fill finish a new shape is born with; same values as a shape's finish." },
         "shapeRandomStyle": { "type": "boolean", "default": false, "description": "Each new shape is born with a fresh random fill/border/width." },
         "shapeLabelColor": { "$ref": "#/$defs/RGBAColor" },
         "shapeLabelFont": { "type": "string", "default": "", "description": "Empty = system font." },

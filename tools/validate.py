@@ -7,7 +7,9 @@
 Beyond the schema, this checks the things a schema cannot express: that media
 references resolve to files whose bytes hash to their own name, that ids
 referenced by connectors and groups exist, that the items array is sorted by its
-order keys, and that a quicklook/thumbnail.png, if there is one, is a real PNG.
+order keys, that the boards inside a board form a proper tree, and that a
+quicklook/thumbnail.png, if there is one, is a real PNG. Every check that applies
+to a board runs on the root and on every child board under `boards`.
 
 The full JSON Schema check needs `pip install jsonschema`. Without it the
 structural checks still run, and so does a check of every key the app cannot open
@@ -29,7 +31,7 @@ KNOWN = {
     "board": {"version", "items", "connectors", "background", "pattern", "patternColor",
               "viewport", "transition", "transitionSpeed", "slidePause", "autoplayLoop",
               "hudPosition",
-              "styleDefaults", "groups"},
+              "styleDefaults", "groups", "boards"},
     "item": {"id", "frame", "rotation", "content", "groupID", "locked", "caption", "z"},
     "connector": {"id", "from", "to", "points", "color", "width", "routing", "dash",
                   "startArrow", "endArrow", "label", "labelPosition", "labelBackground", "above"},
@@ -42,13 +44,19 @@ REQUIRED = {
     "connector": ["id", "from", "to"],
     "group": ["id"],
     "viewport": ["center", "scale"],
+}
+# Required keys of each item kind's payload, for the kinds that have any.
+REQUIRED_CONTENT = {
     "image": ["media", "naturalSize"],
     "video": ["media", "naturalSize"],
     "audio": ["media"],
     "pdf": ["media", "naturalSize", "pageCount"],
     "link": ["url"],
+    "board": ["board"],
 }
-KINDS = {"text", "shape", "note", "image", "video", "audio", "pdf", "slide", "link", "table"}
+KINDS = {"text", "shape", "note", "image", "video", "audio", "pdf", "slide", "link", "table",
+         "board"}
+ROOT_ID = "00000000-0000-0000-0000-000000000000"
 ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 THUMBNAIL_MAX_SIDE = 512
@@ -96,6 +104,150 @@ def check_thumbnail(path):
     return [], notes
 
 
+def cards(board):
+    """(item id, child board id) for every board card on one board."""
+    for it in board.get("items", []):
+        content = it.get("content") if isinstance(it, dict) else None
+        body = (content or {}).get("board", {}).get("_0") if isinstance(content, dict) else None
+        if isinstance(body, dict) and body.get("board"):
+            yield it.get("id"), body["board"]
+
+
+def check_board(board, label, problems, strict):
+    """The checks that apply to one board, root or child. Returns the media names its
+    items reference, so the package can check media/ once for the whole document."""
+    def where(text):
+        return text if label == "board" else "%s: %s" % (label, text)
+
+    def need(obj, keys, what):
+        if not isinstance(obj, dict):
+            problems.append(where("%s is not an object" % what))
+            return
+        for key in keys:
+            if key not in obj:
+                problems.append(where("%s has no %r — required, the app will not open this"
+                                      % (what, key)))
+
+    need(board, REQUIRED["board"], "board")
+    if not isinstance(board, dict):
+        return set()
+    if "viewport" in board:
+        need(board["viewport"], REQUIRED["viewport"], "viewport")
+    for i, it in enumerate(board.get("items", [])):
+        what = "item %s" % (it.get("id", "#%d" % i) if isinstance(it, dict) else "#%d" % i)
+        need(it, REQUIRED["item"], what)
+        content = it.get("content") if isinstance(it, dict) else None
+        if isinstance(content, dict):
+            for kind, payload in content.items():
+                if kind in REQUIRED_CONTENT and isinstance(payload, dict):
+                    need(payload.get("_0"), REQUIRED_CONTENT[kind], "%s (%s)" % (what, kind))
+    for i, c in enumerate(board.get("connectors", [])):
+        need(c, REQUIRED["connector"],
+             "connector %s" % (c.get("id", "#%d" % i) if isinstance(c, dict) else "#%d" % i))
+    for i, g in enumerate(board.get("groups", [])):
+        need(g, REQUIRED["group"], "group #%d" % i)
+
+    items = board.get("items", [])
+    ids = {i.get("id") for i in items if isinstance(i, dict)}
+
+    # Order keys: the array is kept sorted by them, and ties are not allowed.
+    keyed = [i.get("z") for i in items if isinstance(i, dict) and i.get("z")]
+    if keyed and len(keyed) != len(items):
+        problems.append(where("some items carry a z key and some do not — write it on "
+                              "every item or on none"))
+    bad = bad_order_keys(keyed)
+    for k in bad:
+        problems.append(where("z key %r has characters outside 0-9A-Za-z" % k))
+    if keyed and not bad:
+        if len(set(keyed)) != len(keyed):
+            problems.append(where("duplicate z keys: %s" % ", ".join(
+                sorted({k for k in keyed if keyed.count(k) > 1}))))
+        ordered = sorted(keyed, key=order_value)
+        if ordered != keyed:
+            problems.append(where("items are not in z order (paint order is the z key, and "
+                                  "the array is kept sorted by it)"))
+
+    referenced = set()
+    for it in items:
+        if isinstance(it, dict) and isinstance(it.get("content"), dict):
+            referenced.update(media_names(it["content"]))
+
+    # Cross-references.
+    groups = {g.get("id") for g in board.get("groups", []) if isinstance(g, dict)}
+    for it in items:
+        gid = it.get("groupID") if isinstance(it, dict) else None
+        if gid and gid not in groups:
+            problems.append(where("item %s is in group %s, which has no entry in groups"
+                                  % (it.get("id"), gid)))
+    for c in board.get("connectors", []):
+        if not isinstance(c, dict):
+            continue
+        for end in ("from", "to"):
+            att = (c.get(end) or {}).get("attached")
+            if att and att.get("item") not in ids:
+                problems.append(where("connector %s is attached to %s, which is not an item "
+                                      "on this board" % (c.get("id"), att.get("item"))))
+        if c.get("above") and c["above"] not in ids:
+            problems.append(where("connector %s sits above %s, which is not an item on "
+                                  "this board" % (c.get("id"), c["above"])))
+
+    if strict:
+        known = KNOWN["board"] if label == "board" else KNOWN["board"] - {"version", "boards"}
+        for key in sorted(set(board) - known):
+            problems.append(where("unknown board key %r (ignored by the app)" % key))
+        for it in items:
+            for key in sorted(set(it) - KNOWN["item"]):
+                problems.append(where("unknown item key %r on %s" % (key, it.get("id"))))
+            kinds = set(it.get("content", {}))
+            for k in sorted(kinds - KINDS):
+                problems.append(where("unknown item kind %r on %s" % (k, it.get("id"))))
+        for c in board.get("connectors", []):
+            for key in sorted(set(c) - KNOWN["connector"]):
+                problems.append(where("unknown connector key %r on %s" % (key, c.get("id"))))
+
+    return referenced
+
+
+def check_tree(root, children, problems):
+    """Boards inside boards: every card names a child board that exists, every child is
+    named by exactly one card, and every child is reachable from the root. The app
+    repairs a file that breaks these on open, so each one is a change it would make."""
+    for key in children:
+        if key.upper() == ROOT_ID:
+            problems.append("boards has a key %s, which is reserved for the root; the app "
+                            "refuses to open the file" % key)
+    named = {}                                   # child id -> [(board label, card id)]
+    for label, board in [("board", root)] + [("board %s" % k, b) for k, b in children.items()]:
+        if not isinstance(board, dict):
+            continue
+        for card, target in cards(board):
+            named.setdefault(target, []).append((label, card))
+            if target not in children:
+                problems.append("%s: card %s opens board %s, which is not in boards (the "
+                                "app gives it a new empty board)" % (label, card, target))
+    for target, refs in sorted(named.items()):
+        if len(refs) > 1:
+            problems.append("board %s is opened by %d cards (%s); each board has exactly "
+                            "one, and the app re-points the others at new empty boards"
+                            % (target, len(refs), ", ".join(c for _, c in refs)))
+    # Walk down from the root; whatever the walk never reaches is dropped by the app.
+    reached, queue = set(), [root]
+    while queue:
+        board = queue.pop()
+        if not isinstance(board, dict):
+            continue
+        for _, target in cards(board):
+            if target in children and target not in reached:
+                reached.add(target)
+                queue.append(children[target])
+    for key in sorted(k for k in set(children) - reached if k.upper() != ROOT_ID):
+        problems.append("board %s is in boards but no card reachable from the root opens "
+                        "it (the app drops it, and everything below it)" % key)
+    if any(isinstance(b, dict) and "boards" in b for b in children.values()):
+        problems.append("a child board has its own boards key; the map is flat and only "
+                        "the root's counts (the app ignores the rest)")
+
+
 def check_package(path, strict=False, schema=None):
     problems = []
     board_path = os.path.join(path, "board.json")
@@ -114,56 +266,27 @@ def check_package(path, strict=False, schema=None):
             where = "/".join(str(p) for p in e.path) or "(root)"
             problems.append("schema: %s: %s" % (where, e.message))
 
-    def need(obj, kind, where):
-        if not isinstance(obj, dict):
-            problems.append("%s is not an object" % where)
-            return
-        for key in REQUIRED[kind]:
-            if key not in obj:
-                problems.append("%s has no %r — required, the app will not open this"
-                                % (where, key))
+    children = board.get("boards", {}) if isinstance(board, dict) else {}
+    if not isinstance(children, dict):
+        problems.append("boards is not an object")
+        children = {}
 
-    need(board, "board", "board")
-    if "viewport" in board:
-        need(board["viewport"], "viewport", "viewport")
-    for i, it in enumerate(board.get("items", [])):
-        where = "item %s" % (it.get("id", "#%d" % i) if isinstance(it, dict) else "#%d" % i)
-        need(it, "item", where)
-        content = it.get("content") if isinstance(it, dict) else None
-        if isinstance(content, dict):
-            for kind, payload in content.items():
-                if kind in REQUIRED and isinstance(payload, dict):
-                    need(payload.get("_0"), kind, "%s (%s)" % (where, kind))
-    for i, c in enumerate(board.get("connectors", [])):
-        need(c, "connector", "connector %s" % (c.get("id", "#%d" % i) if isinstance(c, dict) else "#%d" % i))
-    for i, g in enumerate(board.get("groups", [])):
-        need(g, "group", "group #%d" % i)
+    # Every board, root first. Media is shared by the whole document.
+    referenced = check_board(board, "board", problems, strict)
+    for key, child in children.items():
+        referenced |= check_board(child, "board %s" % key, problems, strict)
 
-    items = board.get("items", [])
-    ids = {i.get("id") for i in items if isinstance(i, dict)}
-
-    # Order keys: the array is kept sorted by them, and ties are not allowed.
-    keyed = [i.get("z") for i in items if isinstance(i, dict) and i.get("z")]
-    if keyed and len(keyed) != len(items):
-        problems.append("some items carry a z key and some do not — write it on every "
-                        "item or on none")
-    bad = bad_order_keys(keyed)
-    for k in bad:
-        problems.append("z key %r has characters outside 0-9A-Za-z" % k)
-    if keyed and not bad:
-        if len(set(keyed)) != len(keyed):
-            problems.append("duplicate z keys: %s" % ", ".join(
-                sorted({k for k in keyed if keyed.count(k) > 1})))
-        ordered = sorted(keyed, key=order_value)
-        if ordered != keyed:
-            problems.append("items are not in z order (paint order is the z key, and the "
-                            "array is kept sorted by it)")
+    if isinstance(board, dict):
+        check_tree(board, children, problems)
+        version = board.get("version", 1)
+        has_cards = any(True for b in [board] + list(children.values())
+                        if isinstance(b, dict) for _ in cards(b))
+        if has_cards and isinstance(version, int) and version < 3:
+            problems.append("the document has board cards but is stamped version %d; it "
+                            "needs 3, or an older build fails to decode it instead of saying "
+                            "it needs a newer version" % version)
 
     # Media: every reference resolves, every blob is referenced, every name is its hash.
-    referenced = set()
-    for it in items:
-        if isinstance(it, dict) and isinstance(it.get("content"), dict):
-            referenced.update(media_names(it["content"]))
     folder = os.path.join(path, "media")
     present = set(os.listdir(folder)) if os.path.isdir(folder) else set()
     present.discard(".DS_Store")
@@ -176,38 +299,6 @@ def check_package(path, strict=False, schema=None):
         if name.split(".")[0] != digest:
             problems.append("media/%s does not hash to its own name (expected %s)"
                             % (name, digest))
-
-    # Cross-references.
-    groups = {g.get("id") for g in board.get("groups", []) if isinstance(g, dict)}
-    for it in items:
-        gid = it.get("groupID") if isinstance(it, dict) else None
-        if gid and gid not in groups:
-            problems.append("item %s is in group %s, which has no entry in groups"
-                            % (it.get("id"), gid))
-    for c in board.get("connectors", []):
-        if not isinstance(c, dict):
-            continue
-        for end in ("from", "to"):
-            att = (c.get(end) or {}).get("attached")
-            if att and att.get("item") not in ids:
-                problems.append("connector %s is attached to %s, which is not an item"
-                                % (c.get("id"), att.get("item")))
-        if c.get("above") and c["above"] not in ids:
-            problems.append("connector %s sits above %s, which is not an item"
-                            % (c.get("id"), c["above"]))
-
-    if strict:
-        for key in sorted(set(board) - KNOWN["board"]):
-            problems.append("unknown board key %r (ignored by the app)" % key)
-        for it in items:
-            for key in sorted(set(it) - KNOWN["item"]):
-                problems.append("unknown item key %r on %s" % (key, it.get("id")))
-            kinds = set(it.get("content", {}))
-            for k in sorted(kinds - KINDS):
-                problems.append("unknown item kind %r on %s" % (k, it.get("id")))
-        for c in board.get("connectors", []):
-            for key in sorted(set(c) - KNOWN["connector"]):
-                problems.append("unknown connector key %r on %s" % (key, c.get("id")))
 
     return problems
 
